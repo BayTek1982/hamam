@@ -4,6 +4,17 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>Hamam</title>
+<meta name="description" content="Ein türkisches Bad in 3D zum Durchlaufen.">
+<meta property="og:type" content="website">
+<meta property="og:locale" content="de_DE">
+<meta property="og:title" content="Hamam">
+<meta property="og:description" content="Ein türkisches Bad in 3D zum Durchlaufen.">
+<meta property="og:url" content="https://hamam.kompassapps.de/">
+<meta property="og:image" content="https://hamam.kompassapps.de/vorschau.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+
 <style>
   :root { --hell: #f1e6d0; --text: #e8dcc6; --gold: #c9a66b; --matt: #b9ab92; }
   html, body { margin: 0; height: 100%; background: #060504; color: var(--text); overflow: hidden; font-family: Georgia, 'Times New Roman', serif; }
@@ -146,5 +157,7 @@
 <div id="anzeige"></div>
 <div id="fehler"></div>
 <script type="module" src="./js/main.js"></script>
+<script src="kompass-start.js" data-ziel="frei"></script>
+<style id="schmal">a.kz-zurueck{left:calc(10px + env(safe-area-inset-left))!important;transform:none!important}@media(orientation:portrait){a.kz-zurueck{top:66px!important}}</style>
 </body>
 </html>

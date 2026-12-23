@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Hamam</title>
+<style>
+  :root { --hell: #f1e6d0; --text: #e8dcc6; --gold: #c9a66b; --matt: #b9ab92; }
+  html, body { margin: 0; height: 100%; background: #060504; color: var(--text); overflow: hidden; font-family: Georgia, 'Times New Roman', serif; }
+  canvas { display: block; width: 100%; height: 100%; }
+  .weg { display: none; }
+
+  /* Tafel: Startbild, Pause, Notizbuch, Zettel … */
+  #tafel { position: fixed; inset: 0; z-index: 5; display: none; overflow: auto; }
+  #tafel.an { display: flex; padding: 24px; box-sizing: border-box; }
+  #tafel > div { margin: auto; }
+  #tafel.start { background: radial-gradient(ellipse at center, #15100ba8 0%, #050403ee 78%); }
+  #tafel.pause, #tafel.einstellungen, #tafel.hilfe, #tafel.notizbuch { background: #070504d0; }
+  #tafel.zettel { background: #0705048c; }
+  #tafel.abspann { background: radial-gradient(ellipse at center, #0a0705c8 0%, #05040370 80%); animation: auf 2.5s; }
+  @keyframes auf { from { opacity: 0; } }
+  .mitte { text-align: center; max-width: 640px; width: 100%; }
+  .kopf h1 { font-weight: normal; font-size: 44px; margin: 0; letter-spacing: 1px; color: var(--hell); }
+  .start .kopf h1, .abspann .kopf h1 { font-size: 76px; letter-spacing: 3px; }
+  .unter { font-style: italic; color: var(--gold); margin: 8px 0 28px; font-size: 19px; line-height: 1.4; }
+  .kopf { margin-bottom: 22px; }
+  .liste { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+  .knopf { font: 18px Georgia, serif; color: var(--hell); background: #1a130c99; border: 1px solid #c9a66b55; padding: 11px 26px; min-width: 280px; cursor: pointer; }
+  .knopf:hover, .knopf:focus-visible { border-color: var(--gold); background: #2c2013cc; outline: none; }
+  .knopf.haupt { border-color: var(--gold); background: #3a2917cc; }
+  .anfang { margin: 34px auto 0; max-width: 480px; color: var(--matt); font-size: 16px; line-height: 1.6; }
+  .lade { color: var(--gold); font-size: 16px; min-height: 60px; }
+  .klein { color: var(--matt); font-size: 15px; line-height: 1.5; margin: 18px 0; }
+  .abspann p { font-size: 21px; line-height: 1.6; color: var(--hell); margin: 0 0 18px; }
+  .abspann .kopf { margin: 44px 0 10px; } .abspann p.klein { font-size: 16px; color: var(--matt); }
+
+  .regler { text-align: left; margin-bottom: 26px; }
+  .zeile { display: grid; grid-template-columns: 1fr 210px 60px; gap: 14px; align-items: center; padding: 10px 0; border-bottom: 1px solid #c9a66b22; font-size: 17px; }
+  .zeile input[type=range] { width: 100%; accent-color: var(--gold); } .zeile input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--gold); }
+  .zeile select { font: 16px Georgia, serif; background: #1a130c; color: var(--hell); border: 1px solid #c9a66b55; padding: 6px; }
+  .zeile output { color: var(--gold); text-align: right; }
+  .tasten { margin: 0 auto; border-collapse: collapse; text-align: left; font-size: 17px; } .tasten th { font-weight: normal; color: var(--gold); padding: 6px 26px 6px 0; white-space: nowrap; } .tasten td { padding: 6px 0; }
+
+  .buch { display: grid; grid-template-columns: 1fr 1fr; width: 900px; max-width: 100%; background: linear-gradient(90deg, #d9c9a4 0%, #e2d4b3 47%, #b9a67d 50%, #e2d4b3 53%, #d6c59e 100%); color: #33261a; box-shadow: 0 12px 60px #000; }
+  .buch .seite { padding: 34px 40px 18px; min-height: 340px; } .buch h2 { font-weight: normal; font-size: 21px; margin: 0 0 8px; color: #6d3a1c; } .buch h2:not(:first-child) { margin-top: 26px; }
+  .buch p, .buch li { font-size: 17px; line-height: 1.5; margin: 0; } .buch ul { margin: 0; padding-left: 20px; } .buch .klein { color: #6b5a42; font-size: 15px; }
+  .buch .fuss { grid-column: 1 / 3; text-align: center; padding: 6px 0 24px; }
+  .buch .knopf { color: #33261a; background: #f0e5c866; border-color: #6d3a1c66; } .buch .knopf:hover, .buch .knopf:focus-visible { background: #f7efdb; border-color: #6d3a1c; }
+  .buch .zettelknopf { display: block; width: 100%; min-width: 0; text-align: left; padding: 8px 12px; font-size: 16px; margin-bottom: 6px; }
+  .fotos { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; } .fotos img { width: 100%; border: 3px solid #f7f0de; box-sizing: border-box; box-shadow: 0 1px 5px #0006; } .fotos p { grid-column: 1 / 4; }
+
+  .papier { max-width: 520px; background: #e2d3ae; background-image: radial-gradient(ellipse at 30% 20%, #ecdfbf 0%, transparent 60%), radial-gradient(ellipse at 90% 95%, #b99b6a88 0%, transparent 45%); color: #2b2134; padding: 40px 48px 30px; box-shadow: 0 12px 60px #000; transform: rotate(-0.6deg); }
+  .papier h2 { font-weight: normal; font-style: italic; font-size: 26px; margin: 0 0 18px; } .papier p { font-size: 18px; line-height: 1.6; margin: 0 0 14px; } .papier .name { text-align: right; font-style: italic; font-size: 24px; margin: 4px 10px 20px; }
+  .knopf.dunkel { display: block; margin: 0 auto; color: #2b2134; background: transparent; border-color: #2b213455; min-width: 0; font-size: 16px; } .knopf.dunkel:hover, .knopf.dunkel:focus-visible { background: #f3e8cb; border-color: #2b2134; }
+
+  /* Anzeige im Spiel */
+  #punkt { position: fixed; left: 50%; top: 50%; width: 5px; height: 5px; margin: -2.5px; border-radius: 50%; background: #f1e6d0; opacity: .4; z-index: 4; transition: transform .15s, opacity .15s; pointer-events: none; box-shadow: 0 0 3px #000; }
+  #punkt.nah { transform: scale(1.9); opacity: .95; }
+  #hinweis, #meldung, #untertitel { position: fixed; left: 50%; transform: translateX(-50%); z-index: 4; opacity: 0; transition: opacity .25s; pointer-events: none; text-align: center; text-shadow: 0 0 5px #000, 0 1px 3px #000; max-width: 84vw; }
+  #hinweis.an, #meldung.an, #untertitel.an { opacity: 1; }
+  #hinweis { top: calc(50% + 26px); font-size: 18px; color: var(--hell); white-space: nowrap; }
+  #meldung { bottom: 15vh; font-size: 21px; line-height: 1.45; color: var(--hell); }
+  #untertitel { bottom: 8vh; font-size: 16px; font-style: italic; color: var(--gold); }
+  #anzeige { position: fixed; left: 14px; bottom: 12px; font: 12px/1.5 Consolas, monospace; color: #e8dcc6aa; z-index: 4; text-shadow: 0 0 4px #000; white-space: pre; pointer-events: none; }
+  #fehler { position: fixed; left: 14px; top: 12px; right: 14px; font: 13px Consolas, monospace; color: #ff9a7a; z-index: 9; white-space: pre-wrap; pointer-events: none; }
+  @media (max-width: 760px) { .buch { grid-template-columns: 1fr; } .buch .fuss { grid-column: 1; } .buch .seite { min-height: 0; padding: 24px; } .zeile { grid-template-columns: 1fr 120px 48px; } .start .kopf h1 { font-size: 54px; } .papier { padding: 28px 24px; } }
+
+  /* ------------------------------------------------ Handy und Tablet (Klasse „finger“ setzt js/spiel/beruehrung.js) */
+  .warnung { color: var(--gold); font-size: 16px; line-height: 1.45; margin: 0 auto 18px; max-width: 520px; }
+  #fingerfeld, #ring, #knopfleiste, #quer { display: none; }
+  .finger { --l: env(safe-area-inset-left, 0px); --r: env(safe-area-inset-right, 0px); --o: env(safe-area-inset-top, 0px); --u: env(safe-area-inset-bottom, 0px);
+    position: fixed; inset: 0; touch-action: none; overscroll-behavior: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+  .finger.im-spiel #fingerfeld { display: block; position: fixed; inset: 0; z-index: 3; touch-action: none; }
+  .finger.im-spiel #ring { display: block; position: fixed; z-index: 3; left: calc(var(--l) + 92px); top: calc(100% - var(--u) - 92px); width: 116px; height: 116px; margin: -58px; box-sizing: border-box; border-radius: 50%; border: 1.5px solid #f1e6d059; background: #0f0b0733; opacity: .5; pointer-events: none; transition: opacity .2s; }
+  #ring.an { opacity: 1 !important; } #ring.schnell { border-color: var(--gold) !important; }
+  #ring i { position: absolute; left: 50%; top: 50%; width: 50px; height: 50px; margin: -25px; border-radius: 50%; background: #c9a66b66; border: 1.5px solid #f1e6d088; box-sizing: border-box; }
+  .finger.im-spiel #knopfleiste { display: block; }
+  #knopfleiste button { position: fixed; z-index: 4; right: calc(var(--r) + 12px); width: 54px; height: 54px; padding: 0; display: flex; align-items: center; justify-content: center; box-sizing: border-box; border-radius: 50%; color: var(--hell); background: #1a130c8c; border: 1px solid #c9a66b66; font: 17px Georgia, serif; touch-action: none; user-select: none; -webkit-user-select: none; }
+  #knopfleiste button.gedrueckt { background: #6b4d28d9; border-color: var(--gold); }
+  #k-pause { top: calc(var(--o) + 12px); } #k-notizbuch { top: calc(var(--o) + 74px); } #k-foto { top: calc(var(--o) + 136px); }
+  #knopfleiste #k-benutzen { bottom: calc(var(--u) + 14px); width: auto; min-width: 118px; max-width: min(46vw, 270px); height: auto; min-height: 62px; padding: 8px 18px; border-radius: 31px; line-height: 1.25; opacity: .6; }
+  #knopfleiste #k-benutzen.nah { opacity: 1; background: #4a341cd9; border-color: var(--gold); box-shadow: 0 0 16px #c9a66b80; color: #fff6e2; }
+  #k-lampe { bottom: calc(var(--u) + 86px); } #k-lampe.fehlt { opacity: .45; } #knopfleiste #k-lampe.leuchtet { background: #c9a66bcc; color: #20160c; }
+  .finger #hinweis { display: none; }
+  .finger #meldung { bottom: auto; top: calc(var(--o) + 14px); font-size: 18px; width: max-content; max-width: calc(100vw - var(--l) - var(--r) - 170px); }
+  .finger #untertitel { bottom: calc(var(--u) + 12px); font-size: 15px; max-width: calc(100vw - 460px); }
+  .finger #anzeige { left: calc(var(--l) + 14px); }
+
+  .finger #tafel { scrollbar-width: thin; scrollbar-color: #c9a66b66 transparent; touch-action: pan-y; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+  .finger #tafel.an { padding: calc(var(--o) + 14px) calc(var(--r) + 16px) calc(var(--u) + 14px) calc(var(--l) + 16px); }
+  .finger .knopf { min-width: 0; width: 100%; max-width: 330px; min-height: 48px; padding: 10px 16px; touch-action: manipulation; }
+  .finger .kopf h1 { font-size: 32px; } .finger .start .kopf h1, .finger .abspann .kopf h1 { font-size: 50px; } .finger .unter { font-size: 18px; margin: 6px 0 18px; } .finger .kopf { margin-bottom: 14px; }
+  .finger .anfang { margin-top: 20px; }
+  .finger .zeile { grid-template-columns: 1fr minmax(120px, 210px) 52px; min-height: 48px; padding: 5px 0; box-sizing: border-box; } .finger .zeile select { min-height: 44px; min-width: 0; width: 100%; } .finger .zeile input[type=range] { height: 40px; margin: 0; touch-action: none; } .finger .zeile input[type=checkbox] { width: 28px; height: 28px; }
+  .finger .tasten { font-size: 16px; line-height: 1.35; } .finger .tasten th { padding-right: 18px; white-space: normal; min-width: 74px; vertical-align: middle; } .finger .tasten svg { display: block; }
+  .finger .buch .seite { padding: 20px 24px 12px; min-height: 0; } .finger .buch .zettelknopf { max-width: none; }
+  .finger .papier { max-width: 620px; padding: 26px 30px 0; } .finger .papier p { font-size: 18px; line-height: 1.5; }
+  /* der Knopf zum Schließen bleibt beim Rollen immer unten im Bild */
+  .finger .papier .knopf, .finger .buch .fuss { position: sticky; bottom: calc(-14px - var(--u)); z-index: 1; }
+  .finger .papier .knopf { background: #ecdfbf; margin: 0 -30px; width: calc(100% + 60px); max-width: none; border-width: 1px 0 0; min-height: 54px; font-size: 18px; } .finger .buch .fuss { padding: 8px 0 10px; background: linear-gradient(#dccba600, #dccba6 30%); } .finger .buch .fuss .knopf { background: #f7efdb; }
+  .finger .regler { margin-bottom: 12px; }
+
+  @media (orientation: portrait) {
+    .finger #quer { display: flex; align-items: center; gap: 10px; position: fixed; z-index: 6; left: calc(var(--l) + 12px); top: calc(var(--o) + 12px); max-width: calc(100vw - 98px); box-sizing: border-box; padding: 9px 15px 9px 11px; border-radius: 28px; background: #1a130ce0; border: 1px solid var(--gold); color: var(--hell); font-size: 16px; line-height: 1.25; } #quer svg { flex: none; }
+    .finger:not(.im-spiel) #quer { left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100vw - 24px); }
+    .finger #tafel.an { padding-top: calc(var(--o) + 74px); }
+    .finger .zeile { grid-template-columns: 1fr 126px 50px; gap: 10px; } .finger .buch { background: linear-gradient(90deg, #d9c9a4 0%, #e2d4b3 50%, #d6c59e 100%); }
+    .finger #meldung { top: calc(var(--o) + 210px); max-width: calc(100vw - 40px); } .finger #untertitel { bottom: calc(var(--u) + 164px); max-width: 84vw; }
+  }
+  /* quer am Handy ist wenig Höhe da: Knöpfe in zwei Spalten, kleinere Überschriften */
+  @media (orientation: landscape) and (max-height: 520px) {
+    .finger .start .kopf h1, .finger .abspann .kopf h1 { font-size: 40px; } .finger .kopf h1 { font-size: 27px; } .finger .unter { margin: 2px 0 10px; font-size: 17px; } .finger .kopf { margin-bottom: 8px; }
+    .finger .liste { display: grid; grid-template-columns: 1fr 1fr; justify-items: center; gap: 10px 14px; } .finger .anfang { margin-top: 14px; max-width: 600px; line-height: 1.45; } .finger .klein { margin: 10px 0; }
+    .finger .zeile { min-height: 44px; padding: 2px 0; } .finger .regler { margin-bottom: 0; } .finger .papier { transform: none; }
+    .finger #tafel.einstellungen .mitte > .knopf, .finger #tafel.hilfe .mitte > .knopf { position: fixed; z-index: 1; left: calc(var(--l) + 14px); top: calc(var(--o) + 12px); width: auto; background: #1f170ef2; }
+    .finger .buch { grid-template-columns: 1fr 1fr; } .finger .buch .fuss { grid-column: 1 / 3; } .finger .abspann .kopf { margin-top: 20px; }
+  }
+</style>
+<script>
+  // Meldung statt schwarzem Bild, wenn die Grafik auf diesem Gerät nicht geht (steht hier, damit sie auch in alten Browsern läuft)
+  window.keineGrafik = function (text) {
+    var t = document.getElementById('tafel'), d = document.createElement('div'), h = document.createElement('div'), p = document.createElement('p');
+    d.className = 'mitte'; h.className = 'kopf'; h.innerHTML = '<h1>Hamam</h1>'; p.className = 'warnung';
+    p.textContent = text || 'Dieses Gerät oder dieser Browser kann die Grafik nicht darstellen. Am besten Chrome auf Android oder ein aktuelles iPhone/iPad, oder am PC Chrome oder Edge.';
+    d.appendChild(h); d.appendChild(p);
+    if (text) { var k = document.createElement('button'); k.className = 'knopf haupt'; k.textContent = 'Neu laden'; k.onclick = function () { location.reload(); }; d.appendChild(k); }
+    while (t.firstChild) t.removeChild(t.firstChild); t.appendChild(d); t.className = 'an start'; document.body.classList.remove('im-spiel');
+  };
+</script>
+<script type="importmap">
+{ "imports": {
+  "three": "./lib/three.webgpu.js",
+  "three/webgpu": "./lib/three.webgpu.js",
+  "three/tsl": "./lib/three.tsl.js",
+  "three/addons/": "./lib/addons/"
+} }
+</script>
+</head>
+<body>
+<div id="tafel" class="an start"><div class="mitte"><div class="kopf"><h1>Hamam</h1></div><div class="lade">Wird geladen …</div></div></div>
+<script>if (!(window.HTMLScriptElement && HTMLScriptElement.supports && HTMLScriptElement.supports('importmap'))) window.keineGrafik();</script>
+<div id="punkt" class="weg"></div>
+<div id="hinweis"></div>
+<div id="meldung"></div>
+<div id="untertitel"></div>
+<div id="anzeige"></div>
+<div id="fehler"></div>
+<script type="module" src="./js/main.js"></script>
+</body>
+</html>

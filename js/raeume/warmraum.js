@@ -1,7 +1,7 @@
 // Warmer Raum (Ilıklık): enger Durchgangsraum mit drei flachen Kuppeln, Bank, zwei Wandbecken.
 import * as THREE from 'three';
 import { W, TUEREN } from '../masse.js';
-import { Sammler, mal, schieb, drehY, zufall, anWandVon, korbbogen, rechteckMitLoch, flaeche, tuerRahmen, nischeMass, kurna, laterne, schale, gefaltetesTuch } from '../bauhilfe.js';
+import { Sammler, mal, schieb, drehY, zufall, anWandVon, korbbogen, rechteckMitLoch, flaeche, tuerRahmen, nischeMass, kurna, laterne, schale, gefaltetesTuch, pantinen, seife, eimer } from '../bauhilfe.js';
 import { baueKuppel } from '../raum.js';
 
 export function baueWarmraum() {
@@ -89,7 +89,10 @@ export function baueWarmraum() {
   // Kleinigkeiten
   schale(S, schieb(W.x0 + 0.34, W.bankH + 0.05, -0.75)); schale(S, schieb(W.x1 - 0.3, W.bankH + 0.05, 3.5));
   for (const [x, zz, w] of [[W.x0 + 0.32, -3.5, 1.5], [W.x0 + 0.33, -2.75, 1.7], [W.x1 - 0.32, 2.5, 1.62]]) gefaltetesTuch(S, mal(schieb(x, W.bankH + 0.075, zz), drehY(w)), z);
-  gefaltetesTuch(S, mal(schieb(W.x1 - 0.33, W.bankH + 0.125, 2.51), drehY(1.5)), z);
+  gefaltetesTuch(S, mal(schieb(W.x1 - 0.33, W.bankH + 0.133, 2.51), drehY(1.5)), z);
+
+  seife(S, mal(schieb(W.x0 + 0.42, W.bankH + 0.05, -0.5), drehY(0.7))); eimer(S, mal(schieb(W.x0 + W.bank + 0.2, 0, -0.62), drehY(0.8)));
+  pantinen(S, mal(schieb(W.x0 + W.bank + 0.24, 0, -3.3), drehY(1.35)), z); pantinen(S, mal(schieb(W.x1 - W.bank - 0.26, 0, 3.1), drehY(-1.9)), z);
 
   // Zwei Laternen, vom Scheitel der Gurtbögen abgehängt
   for (const pz of W.pfeiler) {

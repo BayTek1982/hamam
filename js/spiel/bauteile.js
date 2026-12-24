@@ -2,7 +2,7 @@
 // Ofentür mit Glut und Flammen, Wasserstrahlen, Einlauf ins Becken, Laternenflammen, Dampf.
 import * as THREE from 'three';
 import { M, W, V, K } from '../masse.js';
-import { Sammler, mal, schieb, drehX, drehY, drehZ, feld, anWandVon, schale, rohr, zufall, mitMitte } from '../bauhilfe.js';
+import { Sammler, mal, scheitForm, schieb, drehX, drehY, drehZ, feld, anWandVon, schale, rohr, zufall, mitMitte } from '../bauhilfe.js';
 import { tropfen, funken } from '../teilchen.js';
 import { REGLER } from './regler.js';
 import { STELLEN, NEHMBAR } from './orte.js';
@@ -16,8 +16,8 @@ export function handrad(S, stoff = 'lack') {
 }
 // ein Holzscheit entlang der x-Achse, fertig in Welt-Koordinaten (das Holzmuster braucht das)
 function scheit(S, x, y, z, r, l, seiten, kipp = 0, stoff = 'scheit') {
-  const g = new THREE.CylinderGeometry(r, r * 0.95, l, seiten, 1).toNonIndexed();
-  g.applyMatrix4(mal(drehZ(Math.PI / 2), drehY(x * 9 + z * 5))); if (seiten < 7) g.computeVertexNormals();
+  const g = scheitForm(r, l, seiten < 7, zufall(Math.round(Math.abs(x * 911 + y * 577 + z * 313)) + 3));
+  g.applyMatrix4(drehZ(Math.PI / 2));
   g.applyMatrix4(mal(schieb(x, y, z), drehZ(kipp)));
   const m = new Float32Array(g.getAttribute('position').count * 3); for (let i = 0; i < m.length; i += 3) { m[i] = x; m[i + 1] = y; m[i + 2] = z; }
   g.setAttribute('mitte', new THREE.BufferAttribute(m, 3)); S.plus(stoff, g);
@@ -135,7 +135,7 @@ export function baueBauteile(h) {
   {
     const alt = h.netze.kuppelraum.flamme, pos = alt.geometry.getAttribute('position'), nor = alt.geometry.getAttribute('normal'), n = h.bau.kuppelraum.laternen.length, je = pos.count / n;
     ding.laternen = Array.from({ length: n }, (_, i) => {
-      const g = new THREE.BufferGeometry(); for (const [name, a] of [['position', pos], ['normal', nor]]) g.setAttribute(name, new THREE.BufferAttribute(a.array.slice(i * je * 3, (i + 1) * je * 3), 3));
+      const g = new THREE.BufferGeometry(); for (const [name, a] of [['position', pos], ['normal', nor], ['mitte', alt.geometry.getAttribute('mitte')]]) g.setAttribute(name, new THREE.BufferAttribute(a.array.slice(i * je * 3, (i + 1) * je * 3), 3));
       const m = new THREE.Mesh(g, alt.material); m.name = 'kuppelraum-flamme-' + i; h.raeume.kuppelraum.add(m); return m;
     });
     h.raeume.kuppelraum.remove(alt); h.netze.kuppelraum.flamme = null;

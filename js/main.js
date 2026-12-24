@@ -2,17 +2,17 @@
 import * as THREE from 'three';
 import {
   Fn, pass, mrt, normalView, velocity, velocityViewZ, vec2, vec3, vec4, float, packNormalToRGB, unpackRGBToNormal,
-  sample, screenUV, rtt, builtinIndirectDiffuseContext, uniform, length, smoothstep, mix, convertToTexture, lights,
-  interleavedGradientNoise, screenCoordinate, time, texture,
+  sample, screenUV, rtt, builtinAOContext, uniform, length, smoothstep, mix, convertToTexture, lights,
+  interleavedGradientNoise, screenCoordinate, time, texture, luminance, renderOutput,
 } from 'three/tsl';
-import { ssgi } from 'three/addons/tsl/display/SSGINode.js';
+import { ao } from 'three/addons/tsl/display/GTAONode.js';
+import { fxaa } from 'three/addons/tsl/display/FXAANode.js';
 import { traa } from 'three/addons/tsl/display/TRAANode.js';
 import { reprojectedBeauty } from 'three/addons/tsl/display/ReprojectedBeautyNode.js';
-import { temporalDenoise } from 'three/addons/tsl/display/DenoiseNode.js';
 import { bilateralBlur } from 'three/addons/tsl/display/BilateralBlurNode.js';
 import { depthAwareBlend } from 'three/addons/tsl/display/depthAwareBlend.js';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
-import { M, V, K, TUEREN, begrenze, frei, bodenHoehe, raumVon, sichtbar, sonnenRichtung } from './masse.js';
+import { M, W, V, K, TUEREN, begrenze, frei, bodenHoehe, raumVon, sichtbar, sonnenRichtung } from './masse.js';
 import { baueRaum } from './raum.js';
 import { baueWarmraum } from './raeume/warmraum.js';
 import { baueVorraum } from './raeume/vorraum.js';
@@ -22,6 +22,9 @@ import { RaumStrahlen } from './strahlen.js';
 import { baueStoffe, baueWasser, baueBrunnenWasser, baueStrahlWasser, baueBeckenWasser, NASS, WASSER, wasserStand, himmelTon } from './stoffe.js';
 import { baueSpielStoffe, REGLER } from './spiel/spielstoffe.js';
 import { baueSpiegelung, spiegelAn, bildNr } from './spiegelung.js';
+import { ladeRaumlicht, mitRaumlicht } from './licht.js';
+import { OHNE_KARTE } from './lichtkarte.js';
+import { ladeFotos } from './fotostoffe.js';
 import { baueBauteile } from './spiel/bauteile.js';
 import { baueSpiel } from './spiel/spiel.js';
 import { START } from './spiel/orte.js';
@@ -33,13 +36,15 @@ window.addEventListener('error', (e) => melde('Fehler: ' + e.message));
 window.addEventListener('unhandledrejection', (e) => melde('Fehler: ' + (e.reason && e.reason.message || e.reason)));
 
 const frage = new URLSearchParams(location.search);
+// Gebackenes Licht (siehe werkzeug/licht). Lädt schon, während alles andere entsteht. Fehlt die Datei, bleibt das einfache alte Licht.
+const gebacken = frage.has('ohnelicht') ? null : ladeRaumlicht('./daten/licht.bin').catch((e) => { console.warn('Ohne gebackenes Licht: ' + e.message); return null; });
 const STUFEN = {
-  // Handy: Auflösung nach Bildfläche (siehe bildpunkte), kleine Schattenkarten, kein indirektes Licht
-  handy: { name: 'HANDY', aufl: 1, schatten: 1024, gi: false, strahlen: 26, schritte: 0 },
-  einfach: { name: 'EINFACH', aufl: 0.7, schatten: 2048, gi: false, strahlen: 32, schritte: 0 },
-  mittel: { name: 'MITTEL', aufl: 0.75, schatten: 4096, gi: true, giAufl: 1, spiegel: 10, strahlen: 34, scheiben: 1, schritte: 8 },
-  hoch: { name: 'HOCH', aufl: 1.0, schatten: 4096, gi: true, giAufl: 1, spiegel: 12, strahlen: 44, scheiben: 2, schritte: 8 },
-  maximal: { name: 'MAXIMAL', aufl: 1.25, schatten: 4096, gi: true, giAufl: 1, spiegel: 20, strahlen: 90, scheiben: 3, schritte: 14 },
+  // Handy: Auflösung nach Bildfläche (siehe bildpunkte), kleine Schattenkarten. voll = Spiegelungen aus dem Bild und Kantenglättung über mehrere Bilder
+  handy: { name: 'HANDY', aufl: 1, schatten: 1024, voll: false, strahlen: 22 },
+  einfach: { name: 'EINFACH', aufl: 0.7, schatten: 2048, voll: false, strahlen: 28 },
+  mittel: { name: 'MITTEL', aufl: 0.75, schatten: 4096, voll: true, spiegel: 10, strahlen: 30 },
+  hoch: { name: 'HOCH', aufl: 1.0, schatten: 4096, voll: true, spiegel: 12, strahlen: 40, ecken: 0.5 },
+  maximal: { name: 'MAXIMAL', aufl: 1.25, schatten: 4096, voll: true, spiegel: 20, strahlen: 80, ecken: 0.5 },
 };
 // Ohne WebGPU weicht three.js von selbst auf WebGL 2 aus. Hier schon vorher nachsehen, damit die Stufe dazu passt.
 const adapter = navigator.gpu && !frage.has('webgl') ? await navigator.gpu.requestAdapter({ featureLevel: 'compatibility' }).catch(() => null) : null;
@@ -48,7 +53,7 @@ const LAEDT = 'hamam-laedt';
 let stufenName = frage.get('q') || localStorage.getItem('hamam-stufe') || (HANDY ? 'handy' : ohneWebGPU ? 'einfach' : 'mittel'), hinweisStart = '';
 if (!STUFEN[stufenName]) stufenName = HANDY ? 'handy' : 'mittel';
 if (ohneWebGPU) {
-  if (STUFEN[stufenName].gi) stufenName = HANDY ? 'handy' : 'einfach';      // das indirekte Licht ist nur mit WebGPU geprüft
+  if (STUFEN[stufenName].voll) stufenName = HANDY ? 'handy' : 'einfach';      // die Spiegelungen aus dem Bild sind nur mit WebGPU geprüft
   hinweisStart = 'Dieser Browser kann nur die einfache Grafik zeigen. Schöner wird es mit Chrome auf Android, einem aktuellen iPhone oder iPad, oder am PC mit Chrome oder Edge.';
 } else if (HANDY && stufenName !== 'handy' && localStorage.getItem(LAEDT) && !frage.has('q')) {
   // Beim letzten Mal ist das Laden nicht fertig geworden: Die Stufe war wohl zu schwer für das Gerät
@@ -56,8 +61,9 @@ if (ohneWebGPU) {
 }
 if (HANDY) localStorage.setItem(LAEDT, '1');
 const Q = STUFEN[stufenName];
+const fotos = frage.has('ohnefoto') ? null : ladeFotos({ sparsam: Q === STUFEN.handy });
 // Die Stufe HANDY gibt es am PC nur, wenn sie über die Adresse gewählt wurde
-const auswahl = Object.keys(STUFEN).filter((s) => (s !== 'handy' || HANDY || stufenName === 'handy') && !(ohneWebGPU && STUFEN[s].gi));
+const auswahl = Object.keys(STUFEN).filter((s) => (s !== 'handy' || HANDY || stufenName === 'handy') && !(ohneWebGPU && STUFEN[s].voll));
 // Rundgang: nur das Gebäude ansehen, ohne Menü und Spiel (alle Türen offen, Becken voll, Laternen an)
 const rundgang = frage.has('ohnestart');
 
@@ -108,56 +114,60 @@ const sonneVor = baueSonne('sonneVor', 60, 205, new THREE.Color(1.0, 0.91, 0.76)
 const sonneKeller = baueSonne('sonneKeller', 29, 249, new THREE.Color(1.0, 0.93, 0.82), 26, [-10.6, -0.6, -11.6], 7.4, Math.min(2048, Q.schatten));
 const sonnen = [sonne, sonneVor, sonneKeller];
 
+const [raumlicht] = await Promise.all([gebacken, fotos]);
 const LICHT = {
-  kuppelraum: { himmel: Q.gi ? 0.075 : 0.24, oben: [0.80, 0.82, 0.92], unten: [0.95, 0.68, 0.46], belichtung: 1.0, sonne },
-  warmraum: { himmel: Q.gi ? 0.1 : 0.22, oben: [0.85, 0.8, 0.8], unten: [0.95, 0.62, 0.38], belichtung: 1.15, sonne: sonneVor },
-  vorraum: { himmel: Q.gi ? 0.3 : 0.6, belichtung: 1.0, sonne: sonneVor },
-  keller: { himmel: Q.gi ? 0.2 : 0.17, oben: [0.72, 0.74, 0.85], unten: [0.75, 0.55, 0.4], belichtung: 1.5, sonne: sonneKeller },
+  kuppelraum: { himmel: 0.24, oben: [0.80, 0.82, 0.92], unten: [0.95, 0.68, 0.46], belichtung: 2.7, weiss: [0.95, 0.99, 1.09], sonne, ort: [0, 1.5, 0], kasten: [[-7.2, 0, -7.2], [7.2, 9.0, 7.2]] },
+  warmraum: { himmel: 0.22, oben: [0.85, 0.8, 0.8], unten: [0.95, 0.62, 0.38], belichtung: 3.7, weiss: [0.86, 0.97, 1.36], sonne: sonneVor, ort: [-10.6, 1.6, 0.3], kasten: [[W.x0, 0, W.z0], [W.x1, 4.1, W.z1]] },
+  vorraum: { himmel: 0.6, belichtung: 2.7, weiss: [0.94, 0.99, 1.12], sonne: sonneVor, ort: [V.cx + 2.3, 1.7, -1.6], kasten: [[V.x0, 0, V.z0], [V.x1, 7.6, V.z1]] },
+  keller: { himmel: 0.17, oben: [0.72, 0.74, 0.85], unten: [0.75, 0.55, 0.4], belichtung: 6.2, weiss: [0.80, 1.0, 1.34], sonne: sonneKeller, ort: [-10.4, K.boden + 1.4, -13.2], kasten: [[K.x0, K.boden, K.z0], [K.x1, 0, K.z1]] },
 };
+if (raumlicht) for (const n in LICHT) raumlicht[n].kasten = { a: LICHT[n].kasten[0], b: LICHT[n].kasten[1], ort: LICHT[n].ort };
 const lampen = {};
 // Taschenlampe: sitzt an der Kamera, darum braucht sie keinen Schatten (was sie anstrahlt, sieht man auch)
 const spot = new THREE.SpotLight(new THREE.Color(1.0, 0.86, 0.66), 0, 18, 0.5, 0.95, 1.1);
 spot.name = 'taschenlampe'; szene.add(spot, spot.target);
 function lichterFuer(name, liste) {
   const L = LICHT[name];
-  L.himmelLicht = new THREE.HemisphereLight(new THREE.Color(...(L.oben || [0.75, 0.82, 1.0])), new THREE.Color(...(L.unten || [0.5, 0.42, 0.32])), L.himmel);
+  L.himmelLicht = raumlicht ? null : new THREE.HemisphereLight(new THREE.Color(...(L.oben || [0.75, 0.82, 1.0])), new THREE.Color(...(L.unten || [0.5, 0.42, 0.32])), L.himmel);
   lampen[name] = liste.map((o) => {
     const l = new THREE.PointLight(new THREE.Color(...o.farbe), o.staerke, o.weite, 2);
-    l.position.set(...o.ort); return l;
+    l.position.set(...o.ort); l.userData.nurGlanz = !!raumlicht; return l;
   });
-  szene.add(L.himmelLicht, ...lampen[name]);
-  L.knoten = lights([L.sonne, L.himmelLicht, ...lampen[name], spot]);
+  szene.add(...lampen[name]); if (L.himmelLicht) szene.add(L.himmelLicht);
+  L.knoten = lights([L.sonne, ...(L.himmelLicht ? [L.himmelLicht] : []), ...lampen[name], spot]);
 }
 
 // ---------------------------------------------------------------- Räume
 const stoffe = { ...baueStoffe(), ...baueSpielStoffe() };
 // Vorlauf und voriges Bild müssen schon hier stehen: Nasse Böden und Wasser spiegeln daraus
-const vorPass = Q.gi ? pass(szene, kamera, { type: THREE.UnsignedByteType }) : null, schoenPass = pass(szene, kamera);
-const vorigesBild = Q.gi ? rtt(reprojectedBeauty(schoenPass, vorPass).min(vec4(1.8, 1.8, 1.8, 1))) : null;
-const spiegelt = Q.gi && frage.get('spiegel') !== '0' ? baueSpiegelung({ tiefe: texture(vorPass.renderTarget.depthTexture), farbe: texture(vorigesBild.value), kamera, schritte: Number(frage.get('spiegel') || Q.spiegel) }) : null;
-if (spiegelt) for (const n in NASS) stoffe[n].emissiveNode = spiegelt(NASS[n], 0.035);
+const vorPass = Q.voll ? pass(szene, kamera, { type: THREE.UnsignedByteType }) : null, schoenPass = pass(szene, kamera);
+const vorigesBild = Q.voll ? rtt(reprojectedBeauty(schoenPass, vorPass).min(vec4(12, 12, 12, 1))) : null;
+const spiegelt = Q.voll && frage.get('spiegel') !== '0' ? baueSpiegelung({ tiefe: texture(vorPass.renderTarget.depthTexture), farbe: texture(vorigesBild.value), kamera, schritte: Number(frage.get('spiegel') || Q.spiegel) }) : null;
 const raumStoffe = {};
-// derselbe Stoff mit dem Licht und dem Spiegelbild eines bestimmten Raums
-function mitLicht(raumName, m) {
+// derselbe Stoff mit dem Licht und dem Spiegelbild eines bestimmten Raums. art: wie die Stelle ihr gebackenes Licht findet (siehe licht.js)
+function mitLicht(raumName, m, art = 'frei', nass = null) {
   if (!m.isMeshStandardNodeMaterial) return m;
   m.lightsNode = LICHT[raumName].knoten;
+  if (raumlicht) mitRaumlicht(m, raumlicht[raumName].knoten(art, m.userData.spiegel ?? 1, spiegelt && nass !== null ? spiegelt(nass) : null));
   if (frage.has('frisch') && m.colorNode) m.colorNode = m.colorNode.mul(1 + Number(frage.get('frisch')) * 1e-7);   // nur zum Messen: erzwingt neu gebaute Shader
   (raumStoffe[raumName] ||= new Set()).add(m);
   return m;
 }
 const vorrat = {};
-function stoffFuer(raumName, name) {
+function stoffFuer(raumName, name, art = 'frei') {
   if (!stoffe[name]) throw new Error('Stoff fehlt: ' + name);
-  return vorrat[raumName + '/' + name] ||= mitLicht(raumName, stoffe[name].isMeshStandardNodeMaterial ? stoffe[name].clone() : stoffe[name]);
+  return vorrat[raumName + '/' + name + '/' + art] ||= mitLicht(raumName, stoffe[name].isMeshStandardNodeMaterial ? stoffe[name].clone() : stoffe[name], art, art !== 'frei' ? NASS[name] ?? null : null);
 }
 const raeume = {}, netze = {};
 function stelleRaum(name, bau) {
   const gruppe = new THREE.Group(); gruppe.name = name; netze[name] = {};
   for (const st in bau.teile) {
-    const netz = new THREE.Mesh(bau.teile[st], stoffFuer(name, st));
+    const art = raumlicht && !OHNE_KARTE.has(st) ? (raumlicht[name].gibOrte(st, bau.teile[st]) ? raumlicht[name].artVon(st) : (console.warn(`Gebackenes Licht passt nicht: ${name}/${st}. Neu backen!`), 'frei')) : 'frei';
+    const netz = new THREE.Mesh(bau.teile[st], stoffFuer(name, st, art));
     netz.name = `${name}-${st}`;
     const leuchtet = st === 'glas' || st === 'glasVor' || st === 'flamme';
     netz.castShadow = !leuchtet; netz.receiveShadow = !leuchtet;
+    if (st === 'laternenGlas') { netz.layers.set(1); netz.castShadow = false; netz.renderOrder = 2; }      // durchsichtig wie das Wasser
     gruppe.add(netz); netze[name][st] = netz;
   }
   szene.add(gruppe); raeume[name] = gruppe;
@@ -169,14 +179,13 @@ for (const name in bau) { lichterFuer(name, bau[name].lichter); stelleRaum(name,
 // Wasser liegt auf einer eigenen Ebene: zählt nicht für das indirekte Licht
 const durchsichtig = [];
 function stelleWasser(name, raumName, geo, stoff) {
-  const n = new THREE.Mesh(geo, mitLicht(raumName, stoff)); n.name = name; n.layers.set(1); n.receiveShadow = true;      // sonst schiene die Sonne durch Wände auf das Wasser
+  const n = new THREE.Mesh(geo, mitLicht(raumName, stoff, 'frei', WASSER.includes(stoff) ? 1 : null)); n.name = name; n.layers.set(1); n.receiveShadow = true;      // sonst schiene die Sonne durch Wände auf das Wasser
   raeume[raumName].add(n); durchsichtig.push(n); return n;
 }
 const wasser = stelleWasser('wasser', 'kuppelraum', bau.kuppelraum.wasser, baueWasser());
 for (const n in beckenWasser) stelleWasser('beckenwasser-' + n, n, beckenWasser[n], baueBeckenWasser());
 stelleWasser('brunnenwasser', 'vorraum', bau.vorraum.wasser, baueBrunnenWasser(bau.vorraum.auftreff));
 stelleWasser('brunnenstrahl', 'vorraum', bau.vorraum.strahl, baueStrahlWasser()).renderOrder = 1;
-if (spiegelt) for (const m of WASSER) m.emissiveNode = spiegelt(1, 0.02);
 
 // ---------------------------------------------------------------- Spieldinge
 // Durchsichtiges (Flammen, Wasserstrahlen, Dampf, Schimmer) liegt wie das Wasser auf der Ebene 1
@@ -227,38 +236,23 @@ const pipeline = new THREE.RenderPipeline(renderer);
 
 schoenPass.setLayers(ebenenAlles);
 const schoenFarbe = schoenPass.getTextureNode('output');
-let tiefe, strom = null, giPass = null;
-let bild, giGlatt = null;
-const GI_DECKEL = Number(frage.get('deckel') || 3);        // einzelne viel zu helle Treffer abschneiden
+let tiefe, strom = null, eckenPass = null, bild;
 
-if (Q.gi) {
-  // Vorlauf: Flächenrichtung, Tiefe und Bewegung für das indirekte Licht
+if (Q.voll) {
+  // Vorlauf mit einem ganz einfachen Stoff: Tiefe, Flächenrichtung und Bewegung für Spiegelungen, Ecken und Kantenglättung
   vorPass.setLayers(ebenenFest);
+  vorPass.overrideMaterial = new THREE.MeshBasicNodeMaterial({ side: THREE.DoubleSide });
   vorPass.setMRT(mrt({ output: packNormalToRGB(normalView), velocity: vec3(velocity, velocityViewZ) }));
   tiefe = vorPass.getTextureNode('depth');
   const vorNormal = vorPass.getTextureNode();
   strom = vorPass.getTextureNode('velocity');
   vorPass.getTexture('velocity').type = THREE.HalfFloatType;
-  const szenenNormal = sample((uv) => unpackRGBToNormal(vorNormal.sample(uv)));
-
-  // Indirektes Licht aus dem Bild selbst; das vorige Bild wird mitbenutzt (mehrfaches Zurückwerfen)
-  // sehr helle Stellen (Sonnenflecken, Flammen) werden gedeckelt, sonst glitzert das indirekte Licht
-  giPass = ssgi(vorigesBild, tiefe, szenenNormal, kamera);
-  giPass.resolutionScale = Number(frage.get('gires') || Q.giAufl);
-  giPass.sliceCount.value = Q.scheiben;
-  giPass.stepCount.value = Q.schritte;
-  giPass.giIntensity.value = Number(frage.get('gi') || 18);
-  giPass.radius.value = 9;
-  giPass.thickness.value = 0.6;
-  // Glätten, BEVOR das indirekte Licht auf die Stoffe kommt: über mehrere Bilder gemittelt und dann entlang der
-  // Flächen verwischt. So verschwindet das Körnen, und Adern, Fugen und Fliesen bleiben trotzdem scharf.
-  const roh = vec4(giPass.getGINode().sample(screenUV).rgb.min(GI_DECKEL), giPass.getAONode().sample(screenUV).r);
-  if (frage.get('glatt') !== '0') {
-    const g = giGlatt = temporalDenoise(roh, { depth: tiefe, normal: szenenNormal, camera: kamera, velocity: strom, alpha: true, quality: 'fast' });
-    g.maxFrames.value = Number(frage.get('gf') || 24); g.iterations = Number(frage.get('gn') || 2); g.normalPhi.value = 24;
-    const t = g.getTextureNode();
-    schoenPass.contextNode = builtinIndirectDiffuseContext(vec4(t.sample(screenUV).rgb.mul(Math.PI), t.sample(screenUV).a.oneMinus()));
-  } else schoenPass.contextNode = builtinIndirectDiffuseContext(vec4(roh.rgb.mul(Math.PI), roh.a.oneMinus()));
+  // Kleine Schatten in Ecken und unter Dingen, die feiner sind als die Lichtkarte (nur obere Stufen)
+  if (Q.ecken && frage.get('ecken') !== '0') {
+    eckenPass = ao(tiefe, sample((uv) => unpackRGBToNormal(vorNormal.sample(uv))), kamera);
+    eckenPass.resolutionScale = Q.ecken; eckenPass.samples.value = 12; eckenPass.radius.value = 0.22; eckenPass.thickness.value = 0.5; eckenPass.useTemporalFiltering = true;
+    schoenPass.contextNode = builtinAOContext(eckenPass.getTextureNode().sample(screenUV).r);
+  }
 } else {
   tiefe = schoenPass.getTextureNode('depth');
 }
@@ -267,39 +261,41 @@ if (Q.gi) {
 const strahlTon = uniform(new THREE.Color(1.0, 0.93, 0.8));
 const strahlen = new RaumStrahlen(tiefe, kamera, [
   { sonne, dichte: 1, schwaden: true, wo: (p) => p.x.greaterThan(-7.78) },
-  { sonne: sonneKeller, dichte: 0.9, wo: (p) => p.z.lessThan(-4.8).and(p.x.greaterThan(-14.0)) },
-  { sonne: sonneVor, dichte: 0.045 },
+  { sonne: sonneKeller, dichte: 0.45, wo: (p) => p.z.lessThan(-4.8).and(p.x.greaterThan(-14.0)) },
+  { sonne: sonneVor, dichte: 0.024 },
 ]);
 strahlen.raymarchSteps.value = Q.strahlen;
-strahlen.density.value = Number(frage.get('dampf') || 38);
+strahlen.density.value = Number(frage.get('dampf') || 20);
 strahlen.maxDensity.value = 0.85;
 const strahlenWeich = bilateralBlur(strahlen.getTextureNode());
 bild = depthAwareBlend(schoenFarbe, strahlenWeich.getTextureNode(), tiefe, kamera, { blendColor: strahlTon, edgeRadius: 2, edgeStrength: 2 });
 
-if (Q.gi) bild = traa(bild, tiefe, strom, kamera);
+if (Q.voll) bild = traa(bild, tiefe, strom, kamera);
 
 // Überstrahlen heller Stellen
 const bildT = convertToTexture(bild);
-const glanz = bloom(bildT, 0.35, 0.7, 1.4);
+const glanz = bloom(bildT, 0.16, 0.65, 1.6);
 
-// Kamerabild: leichte Tonnen-Verzeichnung, Farbsaum, dunkle Ecken, Korn
+// Kamerabild wie bei einer guten Architekturaufnahme: Weißabgleich und Belichtung je Raum, etwas Kontrast;
+// Verzeichnung, Farbsaum, dunkle Ecken und Korn nur angedeutet
+const weissabgleich = uniform(new THREE.Color(1, 1, 1)), kontrast = uniform(Number(frage.get('kontrast') || 1.1)), farbkraft = uniform(1.05);
 const kameraBild = Fn(() => {
   const m = screenUV.sub(0.5);
   const r2 = m.dot(m);
-  const k = linse.mul(0.11);
+  const k = linse.mul(0.035);
   const uvL = m.mul(r2.mul(k).add(1).sub(k.mul(0.5))).add(0.5);
-  const saum = m.mul(r2).mul(linse.mul(0.006));
+  const saum = m.mul(r2).mul(linse.mul(0.0016));
   const rr = bildT.sample(uvL.add(saum)).r;
   const gg = bildT.sample(uvL).g;
   const bb = bildT.sample(uvL.sub(saum)).b;
-  let farbe = vec3(rr, gg, bb).add(glanz.sample(uvL).rgb);
-  const vign = smoothstep(0.95, 0.25, length(m.mul(vec2(1.0, 1.08))).mul(mix(1.0, 1.25, linse)));
-  farbe = farbe.mul(mix(0.25, 1.0, vign)).mul(belichtung).mul(helligkeit);
-  const korn = interleavedGradientNoise(screenCoordinate.add(time.mul(61.0))).sub(0.5).mul(0.035);
-  farbe = farbe.mul(korn.add(1.0));
-  return vec4(farbe, 1);
+  let farbe = vec3(rr, gg, bb).add(glanz.sample(uvL).rgb).max(0);
+  farbe = farbe.mul(mix(1.0, smoothstep(1.15, 0.2, length(m.mul(vec2(1.0, 1.05)))), linse.mul(0.3))).mul(belichtung).mul(helligkeit).mul(weissabgleich);
+  farbe = mix(vec3(luminance(farbe)), farbe, farbkraft).max(0).div(0.18).pow(kontrast).mul(0.18);
+  const korn = interleavedGradientNoise(screenCoordinate.add(time.mul(61.0))).sub(0.5).mul(0.014);
+  return vec4(farbe.mul(korn.add(1.0)), 1);
 });
-pipeline.outputNode = kameraBild();
+// Ohne Kantenglättung über mehrere Bilder (HANDY, EINFACH, WebGL) glättet ein einfacher Filter das fertige Bild
+if (Q.voll) pipeline.outputNode = kameraBild(); else { pipeline.outputColorTransform = false; pipeline.outputNode = fxaa(renderOutput(kameraBild())); }
 
 // ---------------------------------------------------------------- Steuerung
 const spieler = { x: START.x, z: START.z, kurs: START.kurs, neig: 1, vx: 0, vz: 0, schritt: 0, boden: 0 };
@@ -363,16 +359,26 @@ function bewege(dt) {
 // ---------------------------------------------------------------- Spiel
 const tagStaerke = sonnen.map((l) => l.intensity), tagFarbe = sonnen.map((l) => l.color.clone()), abendFarbe = new THREE.Color(1.0, 0.62, 0.32), tagTon = new THREE.Color(1, 1, 1), abendTon = new THREE.Color(0.5, 0.36, 0.3);
 const spiel = baueSpiel({
-  ding, spieler, kamera, tuer, schattenNeu, lampen, spot, ofenlicht: lampen.keller[lampen.keller.length - 1], dampfKuppel: strahlen.zonen[0].dichte, himmelKuppel: LICHT.kuppelraum.himmelLicht, wasser, wasserStand, helligkeit, linse, linseFest: frage.has('linse'),
+  ding, spieler, kamera, tuer, schattenNeu, lampen, spot, ofenlicht: lampen.keller[lampen.keller.length - 1], dampfKuppel: strahlen.zonen[0].dichte, himmelKuppel: LICHT.kuppelraum.himmelLicht || { intensity: 0 }, wasser, wasserStand, helligkeit, linse, linseFest: frage.has('linse'),
   leinwand: renderer.domElement, stufe: stufenName, stufen: Object.fromEntries(auswahl.map((k) => [k, STUFEN[k].name])), hinweisStart, rundgang, sofort: () => HM.sofort, setze: (o) => HM.setze(o),
   // 0 = Nachmittag wie immer, 1 = Abendrot (nur zum Schluss)
-  abend(v) { sonnen.forEach((l, i) => { l.intensity = tagStaerke[i] * (1 - 0.45 * v); l.color.copy(tagFarbe[i]).lerp(abendFarbe, v * 0.7); }); himmelTon.value.copy(tagTon).lerp(abendTon, v); strahlTon.value.setRGB(1, 0.93 - 0.2 * v, 0.8 - 0.36 * v); },
+  abend(v) { sonnen.forEach((l, i) => { l.intensity = tagStaerke[i] * (1 - 0.45 * v); l.color.copy(tagFarbe[i]).lerp(abendFarbe, v * 0.7); }); himmelTon.value.copy(tagTon).lerp(abendTon, v); if (raumlicht) for (const n in raumlicht) raumlicht[n].staerke.tag.value.copy(himmelTon.value).multiplyScalar(1 - 0.2 * v); strahlTon.value.setRGB(1, 0.93 - 0.2 * v, 0.8 - 0.36 * v); },
 });
 
 if (!rundgang) spiel.finger = baueBeruehrung({
   aktion: spiel.aktion, offen: () => !!spiel.menue.offen, empfindlich: () => spiel.einst.finger,
   sieh(seite, hoch) { if (spiel.haelt) return; spieler.kurs -= seite; spieler.neig = Math.max(-85, Math.min(85, spieler.neig - hoch)); },
 });
+
+// gebackene Schichten nach dem Spielstand mischen: Laternen einzeln, Feuer, offene Tür zum Kuppelraum
+function mischeLicht() {
+  if (!raumlicht) return;
+  const L = lampen.kuppelraum, R = raumlicht;
+  R.kuppelraum.staerke.k4.value.set(...L.map((l) => l.intensity / 1.3));
+  R.keller.staerke.feuer.value = lampen.keller[lampen.keller.length - 1].intensity / 4.6;
+  R.warmraum.staerke.spalt.value = TUEREN.kuppelraum.offen;
+  for (const n in R) R[n].mische();
+}
 
 // ---------------------------------------------------------------- Ablauf
 const anzeige = document.getElementById('anzeige');
@@ -389,8 +395,10 @@ async function los() {
   // bekommen alle Stoffe ein leeres (schwarzes), damit beim Austausch nichts neu gebaut wird.
   try {
     const pmrem = new THREE.PMREMGenerator(renderer), leer = new THREE.Scene(); leer.background = new THREE.Color(0, 0, 0);
+    mischeLicht();
     const schwarz = pmrem.fromScene(leer, 0, 0.1, 10, { size: 256 }).texture, staerke = Number(frage.get('umgebung') || 0.3);
-    for (const n in raumStoffe) for (const m of raumStoffe[n]) { m.envMap = schwarz; m.envMapIntensity = WASSER.includes(m) ? 0.75 : m.userData.spiegel || staerke; }
+    if (raumlicht) for (const n in raumlicht) raumlicht[n].setzeSpiegel(schwarz);
+    else for (const n in raumStoffe) for (const m of raumStoffe[n]) { m.envMap = schwarz; m.envMapIntensity = WASSER.includes(m) ? 0.75 : m.userData.spiegel || staerke; }
     for (const n of durchsichtig) n.visible = false;
     // Alle Shader aller Räume jetzt bauen, gleichzeitig auf mehreren Prozessorkernen. Sonst
     // würde es beim ersten Blick in einen neuen Raum viele Sekunden stocken.
@@ -401,9 +409,9 @@ async function los() {
     const probe = renderer.compileAsync(szene, new THREE.PerspectiveCamera(90, 1, 0.1, 40));
     renderer.setRenderTarget(null);
     await probe; zeige(2);
-    const ort = { kuppelraum: [0, 1.5, 0], warmraum: [-10.6, 1.6, 0.3], vorraum: [V.cx + 2.3, 1.7, -1.6], keller: [-10.4, K.boden + 1.4, -13.2] }, bilder = {};
-    for (const n in ort) bilder[n] = pmrem.fromScene(szene, 0, 0.1, 40, { size: 256, position: new THREE.Vector3(...ort[n]) }).texture;
-    for (const n in ort) for (const m of raumStoffe[n]) m.envMap = bilder[n];
+    const bilder = {};
+    for (const n in LICHT) bilder[n] = pmrem.fromScene(szene, 0, 0.1, 40, { size: 256, position: new THREE.Vector3(...LICHT[n].ort) }).texture;
+    for (const n in LICHT) if (raumlicht) { raumlicht[n].aufnahme(); raumlicht[n].setzeSpiegel(bilder[n]); } else for (const m of raumStoffe[n]) m.envMap = bilder[n];
   } catch (e) { melde('Spiegelbild nicht gebaut: ' + e.message); }
   for (const n of durchsichtig) n.visible = true;
   bewege(0);
@@ -433,17 +441,19 @@ function passeAn(t) {
   if (b < 27 && sparen > 0.7) { sparen = Math.max(0.7, sparen * 0.85); neueGroesse(); }
 }
 
+const weissZiel = new THREE.Color();
 function bildFolge(jetzt) {
   const dt = Math.min(0.05, (jetzt - letzte) / 1000); letzte = jetzt;
   if (!HM.halt && !spiel.haelt) bewege(dt);
   bewegeTueren(dt);
   spiel.bild(dt);
+  mischeLicht();
   blende();
   // das Auge gewöhnt sich an hellere und dunklere Räume
-  const ziel = LICHT[raumVon(spieler.x, spieler.z)].belichtung;
-  belichtung.value += (ziel - belichtung.value) * (HM.sofort ? 1 : 1 - Math.exp(-dt * 1.6));
+  const hier = LICHT[raumVon(spieler.x, spieler.z)], ziel = hier.belichtung * (hier === LICHT.keller ? 1 - 0.5 * lampen.keller[lampen.keller.length - 1].intensity / 4.6 : hier === LICHT.kuppelraum ? 1.25 - 0.25 * Math.min(1, lampen.kuppelraum.reduce((s, l) => s + l.intensity, 0) / 5.2) : 1), w = HM.sofort ? 1 : 1 - Math.exp(-dt * 1.6);
+  belichtung.value += (ziel - belichtung.value) * w; weissabgleich.value.lerp(weissZiel.setRGB(...hier.weiss), w);
   const t0 = performance.now();
-  if (Q.gi) bildNr.value = (bildNr.value + 1) % 64;      // EINFACH glättet nicht über die Zeit, dort würde wechselndes Korn flimmern
+  if (Q.voll) bildNr.value = (bildNr.value + 1) % 64;      // EINFACH glättet nicht über die Zeit, dort würde wechselndes Korn flimmern
   pipeline.render();
   spiel.nachBild();
   if (HM.erstesBild === 0) HM.erstesBild = Math.round(performance.now());
@@ -455,7 +465,7 @@ function bildFolge(jetzt) {
 
 // Hilfen für die Prüfung in der Konsole
 const HM = window.HM = {
-  halt: false, sofort: false, spiel: spiel.hilfen, ding, ms: 0, ladezeit: 0, erstesBild: 0, renderer, szene, kamera, spieler, sonne, netze, wasser, giPass, get giGlatt() { return giGlatt; }, strahlen, belichtung, linse, lampen, LICHT, sonnen, raeume, tueren, tuer, frei, alleRaeume: false, ventile: bau.keller.ventile,
+  halt: false, sofort: false, spiel: spiel.hilfen, ding, ms: 0, ladezeit: 0, erstesBild: 0, renderer, szene, kamera, spieler, sonne, netze, wasser, raumlicht, vorPass, schoenPass, get eckenPass() { return eckenPass; }, strahlen, belichtung, weissabgleich, kontrast, farbkraft, glanz, linse, lampen, LICHT, sonnen, raeume, tueren, tuer, frei, alleRaeume: false, ventile: bau.keller.ventile,
   // rechnet n Bilder hintereinander und gibt die Zeit je Bild in ms zurück (auch wenn das Fenster verdeckt ist)
   async rechne(n = 30) {
     // Jedes Bild muss als neues Bild gezählt werden (updateFrame), sonst rechnet three.js die

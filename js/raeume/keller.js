@@ -2,7 +2,7 @@
 // Brennholz, Kohlenschütte und ein vergittertes Fenster.
 import * as THREE from 'three';
 import { K, T, TUEREN } from '../masse.js';
-import { Sammler, mal, schieb, drehX, drehY, drehZ, zufall, korbbogen, rechteckMitLoch, flaeche, rohr, tuerRahmen } from '../bauhilfe.js';
+import { Sammler, mal, scheitForm, schieb, drehX, drehY, drehZ, zufall, korbbogen, rechteckMitLoch, flaeche, rohr, tuerRahmen, kerze } from '../bauhilfe.js';
 
 export const FENSTER = { x: -12.35, breite: 0.8, y0: K.boden + 1.36, hoehe: 0.56, bogen: 0.12, tiefe: 0.42 };
 
@@ -65,7 +65,10 @@ export function baueKeller() {
     for (let i = 1; i < n; i++) {
       const za = T.oben - i * tr, y = -i * st;
       S.kasten('bodenKeller', x0 - 0.05, x1 + 0.05, y - 0.4, y - 0.035, za, za + tr + 0.03);
-      S.kasten('bodenKeller', x0 - 0.05, x1 + 0.05, y - 0.045, y, za, za + tr + 0.035);          // Trittplatte mit Überstand
+      // Trittplatte: vordere Kante abgetreten (Mitte leicht ausgelaufen) und hier und da angeschlagen
+      const zk = zufall(700 + i * 13), xa = x0 - 0.05, xb = x1 + 0.05, kerben = [0, 1].slice(0, zk() < 0.45 ? 2 : 1).map(() => [xa + 0.12 + zk() * (xb - xa - 0.24), 0.025 + zk() * 0.045, 0.012 + zk() * 0.02]), u = [V2(xb, za + tr + 0.035), V2(xa, za + tr + 0.035)];
+      for (let k = 0; k <= 36; k++) { const x = xa + (xb - xa) * k / 36, m = (x - (xa + xb) / 2) / (xb - xa) * 2; let d = 0.009 * Math.max(0, 1 - m * m) ** 2 + zk() * 0.0015; for (const [kx, kb, kt] of kerben) { const q = Math.abs(x - kx) / kb; if (q < 1) d = Math.max(d, kt * (1 - q * q) * (0.75 + zk() * 0.4)); } u.push(V2(x, za - 0.008 + d)); }
+      const platte = new THREE.ExtrudeGeometry(new THREE.Shape(u), { depth: 0.045, bevelEnabled: false }); S.plus('bodenKeller', platte, mal(schieb(0, y, 0), drehX(Math.PI / 2)));
     }
     // Decke: erst waagerecht, dann schräg mit der Treppe
     const kante = [[T.z0 + 0.05, 2.12], [T.oben + 0.1, 2.12], [K.z1 - 0.02, B + toh + 0.22]];
@@ -106,7 +109,8 @@ export function baueKeller() {
     S.plus('eisen', new THREE.CylinderGeometry(0.03, 0.085, 0.07, 10), schieb(x, y + 0.14, zz));
     S.plus('eisen', new THREE.CylinderGeometry(0.075, 0.085, 0.06, 12), schieb(x, y - 0.13, zz));
     for (let i = 0; i < 4; i++) S.plus('eisen', new THREE.CylinderGeometry(0.005, 0.005, 0.22, 5), schieb(x + Math.cos(i * 1.571 + 0.7) * 0.075, y, zz + Math.sin(i * 1.571 + 0.7) * 0.075));
-    S.plus('flamme', new THREE.SphereGeometry(0.03, 10, 8).scale(1, 1.6, 1), schieb(x, y - 0.03, zz));
+for (let i = 0; i < 4; i++) S.plus('laternenGlas', new THREE.PlaneGeometry(0.104, 0.205), mal(schieb(x + Math.cos((i + 0.5) * 1.571 + 0.7) * 0.053, y, zz + Math.sin((i + 0.5) * 1.571 + 0.7) * 0.053), drehY(Math.PI / 2 - (i + 0.5) * 1.571 - 0.7)));
+    kerze(S, schieb(x, 0, zz), 0, y - 0.005, 0, 0.02, 0.095);
   }
 
   // ------------------------------------------------------------- Ofen mit Kessel
@@ -176,9 +180,8 @@ export function baueKeller() {
 
   // ------------------------------------------------------------- Brennholz, Kohle
   const scheit = (x, y, zz, r, l, seiten, dreh = 0) => {
-    const g = new THREE.CylinderGeometry(r, r * (0.92 + z() * 0.12), l, seiten, 1).toNonIndexed(), w0 = z() * 6.28;
-    g.applyMatrix4(mal(drehZ(Math.PI / 2), drehY(w0)));
-    if (seiten < 7) g.computeVertexNormals();
+    const g = scheitForm(r, l, seiten < 7, z);
+    g.applyMatrix4(drehZ(Math.PI / 2));
     g.applyMatrix4(mal(schieb(x, y, zz), drehY(dreh)));
     const m = new Float32Array(g.getAttribute('position').count * 3); for (let i = 0; i < m.length; i += 3) { m[i] = x; m[i + 1] = y; m[i + 2] = zz; }
     g.setAttribute('mitte', new THREE.BufferAttribute(m, 3)); S.plus('scheit', g);

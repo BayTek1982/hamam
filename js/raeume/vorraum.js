@@ -2,10 +2,10 @@
 // darüber eine Holzgalerie auf Pfosten, oben ein verglastes Oberlicht.
 import * as THREE from 'three';
 import { V, TUEREN, C8, T8 } from '../masse.js';
-import { Sammler, feld, mal, schieb, drehX, drehY, drehZ, zufall, korbbogen, rechteckMitLoch, flaeche, tuerRahmen, laterne, schale, gefaltetesTuch, mitMitte } from '../bauhilfe.js';
+import { Sammler, feld, mal, schieb, drehX, drehY, drehZ, zufall, korbbogen, rechteckMitLoch, flaeche, tuerRahmen, laterne, schale, gefaltetesTuch, haengendesTuch, pantinen, mitMitte } from '../bauhilfe.js';
 
 export function baueVorraum() {
-  const S = new Sammler(), z = zufall(3311), lichter = [], H = V.h, halb = 5.5, c = 1 / C8;
+  const S = new Sammler(), z = zufall(3311), zt = zufall(881), lichter = [], H = V.h, halb = 5.5, c = 1 / C8;
   const { vorraum, eingang } = TUEREN, V2 = (x, y) => new THREE.Vector2(x, y), mitte = schieb(V.cx, 0, V.cz);
 
   // ------------------------------------------------------------- Boden, Wände, Mauern
@@ -161,10 +161,12 @@ export function baueVorraum() {
       lang(s0, s1, nh - 0.52, nh - 0.44, 0.02, 0.045);
       for (let k = 0; k < 4; k++) { const s = s0 + (s1 - s0) * (k + 0.5) / 4; S.plus('messing', new THREE.CylinderGeometry(0.008, 0.012, 0.09, 8), mal(q.an(s, nh - 0.48, 0.085), qi === 0 ? drehZ(Math.PI / 2) : qi === 1 ? drehZ(-Math.PI / 2) : drehX(qi === 2 ? Math.PI / 2 : -Math.PI / 2))); }
       const w = z(), auf = (s, y, t, d) => mal(q.an(s, y, t), drehY(d));
-      if (w < 0.65) gefaltetesTuch(S, auf(s0 + 0.35 + z() * 0.4, ph + 0.475, 0.27, (z() - 0.5) * 0.3), z);
-      if (w < 0.3) gefaltetesTuch(S, auf(s0 + 0.42, ph + 0.525, 0.27, 0.12), z);
-      if (w > 0.45) gefaltetesTuch(S, auf(s1 - 0.4 - z() * 0.5, nh - 0.265, 0.18, (z() - 0.5) * 0.2), z);
+      if (w < 0.65) gefaltetesTuch(S, auf(s0 + 0.35 + z() * 0.4, ph + 0.475, 0.27, (z() - 0.5) * 0.3), zt);
+      if (w < 0.3) gefaltetesTuch(S, auf(s0 + 0.42, ph + 0.533, 0.27, 0.12), zt);
+      if (w > 0.45) gefaltetesTuch(S, auf(s1 - 0.4 - z() * 0.5, nh - 0.265, 0.18, (z() - 0.5) * 0.2), zt);
       if (w > 0.7) schale(S, q.an(s1 - 0.3, ph + 0.45, 0.26));
+      // an manchem Haken hängt ein Tuch, unter mancher Bank stehen Holzpantinen
+      const raus = qi === 0 || qi === 3 ? Math.PI : 0; if (w > 0.35) haengendesTuch(S, mal(q.an(s0 + (s1 - s0) * (w > 0.6 ? 0.375 : 0.875), nh - 0.485, 0.05), drehY(raus)), zt); if (w < 0.5) pantinen(S, mal(q.an(s0 + 0.5 + w * 0.5, ph, 0.66), drehY(raus + 0.2)), zt);
     }
   });
   // geschweifter Bogen (Unterkante der Bogenbretter), von links nach rechts

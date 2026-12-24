@@ -2,7 +2,7 @@
 // fremden Modelle. Ergebnis: je Stoff (Marmor, Putz, …) ein zusammengefasstes Netz.
 import * as THREE from 'three';
 import { M, TUEREN, C8, T8, RINGE, SCHEITEL, LOCHTIEFE } from './masse.js';
-import { Sammler, feld, mal, schieb, drehY, spitzbogen, wendeWennNoetig, zufall, nische, kurna, laterne, flaeche, rechteckMitLoch, tuerRahmen, fasenKasten } from './bauhilfe.js';
+import { Sammler, feld, mal, schieb, drehY, spitzbogen, wendeWennNoetig, zufall, nische, kurna, laterne, flaeche, rechteckMitLoch, tuerRahmen, fasenKasten, schale, gefaltetesTuch, pantinen, seife } from './bauhilfe.js';
 
 const GRAD = Math.PI / 180;
 
@@ -109,25 +109,16 @@ export function baueKuppel(S, { R = M.kuppelR, cx = 0, cy = M.trommel, cz = 0, r
 
 // Kapitell mit drei Reihen hängender Zellen (Muqarnas): Jede Reihe steht weiter vor als die darunter
 function kapitell(S, dr) {
-  const pos = [], nor = [], N = new THREE.Vector3(), E1 = new THREE.Vector3(), E2 = new THREE.Vector3();
-  const dreieck = (a, b, c, aus) => {
-    N.crossVectors(E1.subVectors(b, a), E2.subVectors(c, a)).normalize(); const f = N.dot(aus) < 0; if (f) N.negate();
-    for (const q of f ? [a, c, b] : [a, b, c]) { pos.push(q.x, q.y, q.z); nor.push(N.x, N.y, N.z); }
-  };
-  const V3 = (x, y, z) => new THREE.Vector3(x, y, z), reihen = [[2.35, 2.44, 0.195, 0.25, 3], [2.44, 2.53, 0.245, 0.305, 4], [2.53, 2.62, 0.295, 0.355, 5]];
+  const reihen = [[2.35, 2.44, 0.195, 0.25, 3], [2.44, 2.53, 0.245, 0.305, 4], [2.53, 2.62, 0.295, 0.355, 5]], NU = 4, NV = 4;
   for (const [y0, y1, r0, r1, n] of reihen) {
     S.plus('marmor', new THREE.BoxGeometry(r0 * 2, y1 - y0, r0 * 2), mal(dr, schieb(0, (y0 + y1) / 2, 0)));
-    for (let s = 0; s < 4; s++) {
-      const w = s * Math.PI / 2, d = (x, y, z) => V3(x * Math.cos(w) + z * Math.sin(w), y, -x * Math.sin(w) + z * Math.cos(w)), aus = d(0, -0.4, 1);
-      for (let i = 0; i < n; i++) {
-        const a = -r1 + 2 * r1 * i / n, b = -r1 + 2 * r1 * (i + 1) / n, m = (a + b) / 2, q = r0 / r1, h = y1 - y0;
-        // unten ein Tropfen, oben eine vorspringende Spitze: zwei gekantete Zellwände, darüber eine schmale Platte
-        const fuss = d(m * q, y0 - 0.012, r0 + 0.004), l = d(a, y1 - h * 0.28, r0 + 0.002), r = d(b, y1 - h * 0.28, r0 + 0.002), sp = d(m, y1 - h * 0.28, r1), lo = d(a, y1, r0 + 0.002), ro = d(b, y1, r0 + 0.002), so = d(m, y1, r1);
-        dreieck(fuss, l, sp, aus); dreieck(fuss, sp, r, aus); dreieck(l, lo, so, aus); dreieck(l, so, sp, aus); dreieck(sp, so, ro, aus); dreieck(sp, ro, r, aus); dreieck(lo, ro, so, V3(0, 1, 0));
-      }
+    for (let s = 0; s < 4; s++) for (let i = 0; i < n; i++) {
+      // jede Zelle ist eine kleine gewölbte Nische: Die Stege zwischen den Zellen stehen vor, die Mitte weicht zurück
+      const g = new THREE.PlaneGeometry(1, 1, NU, NV), p = g.getAttribute('position'), m = -r1 + 2 * r1 * (i + 0.5) / n, hb = r1 / n;
+      for (let k = 0; k < p.count; k++) { const u = p.getX(k) * 2, v = p.getY(k) + 0.5, raus = v ** (1.15 + 2.6 * (1 - Math.abs(u) ** 1.8)), r = r0 + (r1 - r0) * v ** 1.15, fuss = (1 - v) ** 3 * 0.012 * (1 - u * u); p.setXYZ(k, (m + u * hb) * r / r1, y0 + (y1 - y0) * v - fuss, r0 + 0.002 + (r1 - r0) * raus); }
+      g.computeVertexNormals(); S.plus('marmor', g, mal(dr, drehY(s * Math.PI / 2)));
     }
   }
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); S.plus('marmor', g, dr);
   S.plus('marmor', fasenKasten(0.7, 0.035, 0.7, 0.008), mal(dr, schieb(0, 2.6375, 0))); S.plus('marmor', fasenKasten(0.77, 0.045, 0.77, 0.012), mal(dr, schieb(0, 2.6775, 0)));
 }
 
@@ -233,13 +224,9 @@ export function baueRaum() {
 
     // Kleinigkeiten auf der Bank: Kupferschale und gefaltetes Tuch
     if (k % 2 === 1) {
-      const prof = [[0.001, 0], [0.07, 0.0], [0.115, 0.045], [0.12, 0.05], [0.11, 0.05], [0.065, 0.012], [0.001, 0.012]].map(v => new THREE.Vector2(v[0], v[1]));
-      S.plus('kupfer', new THREE.LatheGeometry(prof, 24), feld(k, M.wand - 0.36, M.bankH + 0.05, 1.3 + z() * 0.3));
-      const tuch = new THREE.BoxGeometry(0.42, 0.05, 0.3, 6, 1, 4);
-      const tp = tuch.getAttribute('position');
-      for (let i = 0; i < tp.count; i++) if (tp.getY(i) > 0) tp.setY(i, tp.getY(i) + (z() - 0.5) * 0.012);
-      tuch.computeVertexNormals();
-      S.plus('tuch', tuch, mal(feld(k, M.wand - 0.34, M.bankH + 0.075, -1.4 - z() * 0.4), drehY((z() - 0.5) * 0.5)));
+      schale(S, feld(k, M.wand - 0.36, M.bankH + 0.05, 1.3 + z() * 0.3)); seife(S, mal(feld(k, M.wand - 0.44, M.bankH + 0.05, 0.62 + z() * 0.1), drehY(z() * 3)));
+      const tx = -1.4 - z() * 0.4, dt = drehY((z() - 0.5) * 0.5); gefaltetesTuch(S, mal(feld(k, M.wand - 0.34, M.bankH + 0.075, tx), dt), z); if (k !== 5) gefaltetesTuch(S, mal(feld(k, M.wand - 0.35, M.bankH + 0.133, tx + 0.012), mal(dt, drehY(0.09))), z);
+      if (k !== 3) pantinen(S, mal(feld(k, M.wand - M.bank - 0.24, 0, k === 1 ? -0.95 : 1.05), drehY((k === 1 ? 0.35 : -0.5))), z);
     }
 
     // Laterne in jedem zweiten Feld
